@@ -77,14 +77,14 @@
     <button data-fade="-1">不消失</button>
     <button id="holdBtn">留住</button>
     <button id="clearBtn">清除</button>
-    <span id="ver">v3</span>
+    <span id="ver">v4</span>
   </div>
   <div class="bar-row">
     <button data-pen="fine">細筆</button>
     <button data-pen="brush">毛筆</button>
     <button data-pen="pencil">鉛筆</button>
     <button data-pen="highlighter">螢光筆</button>
-    <button id="widthBtn">粗細・細</button>
+    <button id="widthBtn">線條細</button>
     <span id="penPreview"></span>
     <span class="spacer"></span>
     <button class="dot" data-color="black" style="background:#111" aria-label="黑色"></button>
@@ -103,7 +103,7 @@
 
   var fadeMs = 5000;
   var widths = [2.2, 3.6, 5.6];
-  var widthNames = ['粗細・細', '粗細・中', '粗細・粗'];
+  var widthNames = ['線條細', '線條中', '線條粗'];
   var pen = 'fine';
   var color = 'black';
   var widthIdx = 0;
