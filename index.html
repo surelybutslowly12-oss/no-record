@@ -35,12 +35,15 @@
     position: fixed; right: calc(env(safe-area-inset-right, 0px) + 8px);
     top: 50%; transform: translateY(-50%); z-index: 10;
     display: flex; flex-direction: column; align-items: center; gap: 7px;
+    max-height: calc(100dvh - 20px); overflow-y: auto; scrollbar-width: none;
     padding: 10px 7px; border-radius: 18px;
     background: rgba(255,255,255,.82);
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border: 1px solid rgba(0,0,0,.08);
   }
-  #pens button:not(.dot) { width: 58px; }
+  #pens button:not(.dot) { width: 58px; flex: none; }
+  .dot-row { display: flex; gap: 6px; flex: none; }
+  .divider { width: 40px; border-top: 1px solid rgba(0,0,0,.15); flex: none; margin: 2px 0; }
   #penPreview { width: 36px; height: 0; flex: none; border-top: 2px solid #111; border-radius: 2px; }
   #ver { font-size: 10px; color: #bbb; flex: none; }
   .bar-row + .bar-row { margin-top: 7px; }
@@ -68,6 +71,7 @@
     #hint { color: #555; }
     button.dot.on { box-shadow: 0 0 0 2px #111, 0 0 0 4px #f2f2f2; }
     #pens { background: rgba(17,17,17,.82); border-color: rgba(255,255,255,.12); }
+    .divider { border-top-color: rgba(255,255,255,.18); }
   }
   @media (max-width: 430px) {
     #title { display: none; }
@@ -82,13 +86,7 @@
 <div id="bar">
   <div class="bar-row">
     <div id="title">No record</div>
-    <button data-fade="3000">3秒</button>
-    <button data-fade="5000">5秒</button>
-    <button data-fade="10000">10秒</button>
-    <button data-fade="-1">不消失</button>
-    <button id="holdBtn">留住</button>
-    <button id="clearBtn">清除</button>
-    <span id="ver">v5</span>
+    <span id="ver">v6</span>
   </div>
 </div>
 <div id="pens">
@@ -98,9 +96,18 @@
     <button data-pen="highlighter">螢光筆</button>
     <button id="widthBtn">線條細</button>
     <span id="penPreview"></span>
+    <div class="dot-row">
     <button class="dot" data-color="black" style="background:#111" aria-label="黑色"></button>
     <button class="dot" data-color="blue" style="background:#2540af" aria-label="藍色"></button>
     <button class="dot" data-color="red" style="background:#dc2626" aria-label="紅色"></button>
+    </div>
+    <div class="divider"></div>
+    <button data-fade="3000">3秒</button>
+    <button data-fade="5000">5秒</button>
+    <button data-fade="10000">10秒</button>
+    <button data-fade="-1">不消失</button>
+    <button id="holdBtn">留住</button>
+    <button id="clearBtn">清除</button>
 </div>
 <script>
 (function () {
