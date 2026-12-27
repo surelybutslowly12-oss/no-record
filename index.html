@@ -82,11 +82,11 @@
 </head>
 <body>
 <div id="stage"><canvas id="cv"></canvas></div>
-<div id="hint">在這裡寫，字會自己消失</div>
+<div id="hint">在這裡寫，字會自己消失・兩指移動畫布</div>
 <div id="bar">
   <div class="bar-row">
     <div id="title">No record</div>
-    <span id="ver">v7</span>
+    <span id="ver">v8</span>
   </div>
 </div>
 <div id="pens">
@@ -107,6 +107,7 @@
     <button data-fade="10000">10秒</button>
     <button data-fade="-1" aria-label="不消失">∞</button>
     <button id="clearBtn">清除</button>
+    <button id="homeBtn">⌂ 原點</button>
 </div>
 <script>
 (function () {
@@ -134,10 +135,16 @@
     if (['black', 'blue', 'red'].indexOf(savedColor) >= 0) color = savedColor;
   } catch (e) {}
 
-  var strokes = [];      // {points:[{x,y,w}], doneAt:ms|null}
+  var strokes = [];      // world coords {points:[{x,y,w}], doneAt:ms|null}
   var current = null;
   var activePointer = null;
-  var W = 0, H = 0;
+  var activeType = null;
+  var W = 0, H = 0, DPR = 1;
+  // Infinite canvas: screen = world * k + (x, y)
+  var view = { x: 0, y: 0, k: 1 };
+  var pointers = {};
+  var gesture = null;
+  function toWorld(p) { return { x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k }; }
 
   function isDark() {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -150,30 +157,23 @@
   }
 
   function resize() {
-    var oldW = W, oldH = H;
     var r = stage.getBoundingClientRect();
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = r.width; H = r.height;
-    cv.width = Math.round(W * dpr);
-    cv.height = Math.round(H * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (oldW > 0 && oldH > 0 && (oldW !== W || oldH !== H)) {
-      var sx = W / oldW, sy = H / oldH;
-      strokes.forEach(function (s) {
-        s.points.forEach(function (p) { p.x *= sx; p.y *= sy; });
-      });
-    }
+    cv.width = Math.round(W * DPR);
+    cv.height = Math.round(H * DPR);
   }
 
   function drawLines() {
     ctx.save();
     ctx.strokeStyle = isDark() ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
-    ctx.lineWidth = 1;
-    var top = document.getElementById('bar').offsetHeight + 28;
-    for (var y = top; y < H - 12; y += 38) {
+    ctx.lineWidth = 1 / view.k;
+    var x0 = -view.x / view.k, x1 = (W - view.x) / view.k;
+    var y0 = -view.y / view.k, y1 = (H - view.y) / view.k;
+    for (var y = Math.ceil(y0 / 38) * 38; y < y1; y += 38) {
       ctx.beginPath();
-      ctx.moveTo(16, y + 0.5);
-      ctx.lineTo(W - 16, y + 0.5);
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
       ctx.stroke();
     }
     ctx.restore();
@@ -228,7 +228,10 @@
 
   function frame() {
     var now = performance.now();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    ctx.translate(view.x, view.y);
+    ctx.scale(view.k, view.k);
     drawLines();
     if (fadeMs >= 0) {
       strokes = strokes.filter(function (s) {
@@ -260,41 +263,98 @@
     return base;
   }
 
+  function pointerList() {
+    return Object.keys(pointers).map(function (id) { return pointers[id]; });
+  }
+  function gestureState() {
+    var ps = pointerList();
+    if (ps.length < 2) return null;
+    return {
+      mid: { x: (ps[0].x + ps[1].x) / 2, y: (ps[0].y + ps[1].y) / 2 },
+      dist: Math.max(1, Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y))
+    };
+  }
+
   cv.addEventListener('pointerdown', function (e) {
-    if (activePointer !== null) return;
     e.preventDefault();
-    activePointer = e.pointerId;
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
-    var p = pos(e);
-    current = { pen: pen, color: color, points: [{ x: p.x, y: p.y, w: pointWidth(e, 0), t: e.timeStamp }], doneAt: null };
+    // Palm touch while the pen is drawing: ignore it.
+    if (activeType === 'pen' && e.pointerType === 'touch') return;
+    pointers[e.pointerId] = pos(e);
+    if (pointerList().length === 2) {
+      // Second finger: this is a pan/zoom, drop the stroke just started.
+      if (current) {
+        strokes = strokes.filter(function (s) { return s !== current; });
+        current = null;
+      }
+      activePointer = null;
+      activeType = null;
+      gesture = gestureState();
+      hint.style.opacity = '0';
+      return;
+    }
+    if (activePointer !== null || gesture) return;
+    activePointer = e.pointerId;
+    activeType = e.pointerType;
+    var p = toWorld(pos(e));
+    current = { pen: pen, color: color, points: [{ x: p.x, y: p.y, w: pointWidth(e, 0) / view.k, t: e.timeStamp }], doneAt: null };
     strokes.push(current);
     hint.style.opacity = '0';
   });
 
   cv.addEventListener('pointermove', function (e) {
+    if (pointers[e.pointerId]) pointers[e.pointerId] = pos(e);
+    if (gesture && pointerList().length >= 2) {
+      e.preventDefault();
+      var g = gestureState();
+      var f = g.dist / gesture.dist;
+      var newK = Math.max(0.2, Math.min(5, view.k * f));
+      f = newK / view.k;
+      view.x = g.mid.x - (g.mid.x - view.x) * f + (g.mid.x - gesture.mid.x);
+      view.y = g.mid.y - (g.mid.y - view.y) * f + (g.mid.y - gesture.mid.y);
+      view.k = newK;
+      gesture = g;
+      return;
+    }
     if (!current || e.pointerId !== activePointer) return;
     e.preventDefault();
     var events = (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]);
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
-      var p = pos(ev);
+      var p = toWorld(pos(ev));
       var last = current.points[current.points.length - 1];
       var dist = Math.hypot(p.x - last.x, p.y - last.y);
-      if (dist < 1.2) continue;
+      if (dist < 1.2 / view.k) continue;
       var dt = Math.max(1, ev.timeStamp - (last.t || ev.timeStamp));
-      var speed = dist / dt * 1000;
-      current.points.push({ x: p.x, y: p.y, w: pointWidth(ev, speed), t: ev.timeStamp });
+      var speed = dist * view.k / dt * 1000;
+      current.points.push({ x: p.x, y: p.y, w: pointWidth(ev, speed) / view.k, t: ev.timeStamp });
     }
   });
 
   function endStroke(e) {
+    delete pointers[e.pointerId];
+    if (gesture) {
+      if (pointerList().length < 2) gesture = null;
+      return;
+    }
     if (e.pointerId !== activePointer) return;
     if (current) current.doneAt = performance.now();
     current = null;
     activePointer = null;
+    activeType = null;
   }
   cv.addEventListener('pointerup', endStroke);
   cv.addEventListener('pointercancel', endStroke);
+  cv.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var p = pos(e);
+    var f = Math.exp(-e.deltaY * 0.0015);
+    var newK = Math.max(0.2, Math.min(5, view.k * f));
+    f = newK / view.k;
+    view.x = p.x - (p.x - view.x) * f;
+    view.y = p.y - (p.y - view.y) * f;
+    view.k = newK;
+  }, { passive: false });
   cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
@@ -388,6 +448,9 @@
     strokes = [];
     current = null;
     activePointer = null;
+  });
+  onTap(document.getElementById('homeBtn'), function () {
+    view = { x: 0, y: 0, k: 1 };
   });
 
   resize();
