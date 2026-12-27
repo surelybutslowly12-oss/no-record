@@ -86,7 +86,7 @@
 <div id="bar">
   <div class="bar-row">
     <div id="title">No record</div>
-    <span id="ver">v6</span>
+    <span id="ver">v7</span>
   </div>
 </div>
 <div id="pens">
@@ -105,8 +105,7 @@
     <button data-fade="3000">3秒</button>
     <button data-fade="5000">5秒</button>
     <button data-fade="10000">10秒</button>
-    <button data-fade="-1">不消失</button>
-    <button id="holdBtn">留住</button>
+    <button data-fade="-1" aria-label="不消失">∞</button>
     <button id="clearBtn">清除</button>
 </div>
 <script>
@@ -138,8 +137,6 @@
   var strokes = [];      // {points:[{x,y,w}], doneAt:ms|null}
   var current = null;
   var activePointer = null;
-  var held = false;
-  var heldAt = 0;
   var W = 0, H = 0;
 
   function isDark() {
@@ -183,7 +180,7 @@
   }
 
   function strokeAlpha(s, now) {
-    if (held || fadeMs < 0 || s.doneAt === null) return 1;
+    if (fadeMs < 0 || s.doneAt === null) return 1;
     var age = now - s.doneAt;
     if (age <= fadeMs) return 1;
     return Math.max(0, 1 - (age - fadeMs) / FADE_DUR);
@@ -233,7 +230,7 @@
     var now = performance.now();
     ctx.clearRect(0, 0, W, H);
     drawLines();
-    if (!held && fadeMs >= 0) {
+    if (fadeMs >= 0) {
       strokes = strokes.filter(function (s) {
         return s.doneAt === null || now - s.doneAt < fadeMs + FADE_DUR;
       });
@@ -310,7 +307,6 @@
     } else if (hiddenAt) {
       var shift = performance.now() - hiddenAt;
       strokes.forEach(function (s) { if (s.doneAt !== null) s.doneAt += shift; });
-      if (held) heldAt += shift;
       hiddenAt = 0;
     }
   });
@@ -387,18 +383,6 @@
   }
   paintPreview();
 
-  var holdBtn = document.getElementById('holdBtn');
-  onTap(holdBtn, function () {
-    held = !held;
-    holdBtn.classList.toggle('on', held);
-    holdBtn.textContent = held ? '繼續消失' : '留住';
-    if (held) {
-      heldAt = performance.now();
-    } else {
-      var shift = performance.now() - heldAt;
-      strokes.forEach(function (s) { if (s.doneAt !== null) s.doneAt += shift; });
-    }
-  });
 
   onTap(document.getElementById('clearBtn'), function () {
     strokes = [];
