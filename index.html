@@ -25,20 +25,22 @@
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
   #bar {
     position: fixed; top: 0; left: 0; right: 0; z-index: 10;
-    padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 8px 8px;
     background: rgba(255,255,255,.82);
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border-bottom: 1px solid rgba(0,0,0,.08);
   }
-  .bar-row { display: flex; align-items: center; gap: 6px; }
+  .bar-row { display: flex; align-items: center; gap: 5px; }
+  #penPreview { width: 26px; height: 0; flex: none; border-top: 2px solid #111; border-radius: 2px; }
+  #ver { font-size: 10px; color: #bbb; flex: none; }
   .bar-row + .bar-row { margin-top: 7px; }
   .spacer { margin-left: auto; }
-  button.dot { width: 24px; height: 24px; padding: 0; border-radius: 50%; flex: none; }
+  button.dot { width: 23px; height: 23px; padding: 0; border-radius: 50%; flex: none; }
   button.dot.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #111; }
   #title { font-size: 15px; font-weight: 600; letter-spacing: .04em; margin-right: auto; white-space: nowrap; }
   button {
     appearance: none; border: 1px solid rgba(0,0,0,.18); background: #fff; color: #555;
-    border-radius: 999px; padding: 6px 11px; font-size: 12.5px; line-height: 1.2;
+    border-radius: 999px; padding: 7px 9px; font-size: 12.5px; touch-action: manipulation; line-height: 1.2;
     font-family: inherit; cursor: pointer; white-space: nowrap;
   }
   button.on { background: #111; color: #fff; border-color: #111; }
@@ -75,6 +77,7 @@
     <button data-fade="-1">不消失</button>
     <button id="holdBtn">留住</button>
     <button id="clearBtn">清除</button>
+    <span id="ver">v3</span>
   </div>
   <div class="bar-row">
     <button data-pen="fine">細筆</button>
@@ -82,6 +85,7 @@
     <button data-pen="pencil">鉛筆</button>
     <button data-pen="highlighter">螢光筆</button>
     <button id="widthBtn">粗細・細</button>
+    <span id="penPreview"></span>
     <span class="spacer"></span>
     <button class="dot" data-color="black" style="background:#111" aria-label="黑色"></button>
     <button class="dot" data-color="blue" style="background:#2540af" aria-label="藍色"></button>
@@ -233,8 +237,8 @@
     if (pen === 'brush') {
       var factor;
       if (pressure !== null) factor = 0.35 + pressure * 1.5;
-      else factor = Math.max(0.4, Math.min(1.7, 1.75 - (speed || 0) * 0.0016));
-      return Math.max(1, base * 4.2 * factor);
+      else factor = Math.max(0.65, Math.min(1.8, 1.85 - (speed || 0) * 0.0014));
+      return Math.max(2, base * 5.5 * factor);
     }
     if (pen === 'highlighter') return base * 7;
     if (pen === 'pencil') return Math.max(1, base * 0.9);
@@ -294,6 +298,11 @@
     }
   });
 
+  // iOS home-screen apps can swallow click after a touch; switch on pointerdown.
+  function onTap(el, fn) {
+    el.addEventListener('pointerdown', function (e) { e.preventDefault(); fn(); });
+    el.addEventListener('click', function (e) { if (e.detail === 0) fn(); });
+  }
   var fadeBtns = document.querySelectorAll('[data-fade]');
   function paintFadeBtns() {
     fadeBtns.forEach(function (b) {
@@ -301,7 +310,7 @@
     });
   }
   fadeBtns.forEach(function (b) {
-    b.addEventListener('click', function () {
+    onTap(b, function () {
       fadeMs = parseInt(b.getAttribute('data-fade'), 10);
       var now = performance.now();
       strokes.forEach(function (s) { if (s.doneAt !== null) s.doneAt = now; });
@@ -313,9 +322,10 @@
 
   var widthBtn = document.getElementById('widthBtn');
   widthBtn.textContent = widthNames[widthIdx];
-  widthBtn.addEventListener('click', function () {
+  onTap(widthBtn, function () {
     widthIdx = (widthIdx + 1) % widths.length;
     widthBtn.textContent = widthNames[widthIdx];
+    paintPreview();
     try { localStorage.setItem('no_record_width', String(widthIdx)); } catch (e) {}
   });
 
@@ -326,9 +336,9 @@
     });
   }
   penBtns.forEach(function (b) {
-    b.addEventListener('click', function () {
+    onTap(b, function () {
       pen = b.getAttribute('data-pen');
-      paintPenBtns();
+      paintPenBtns(); paintPreview();
       try { localStorage.setItem('no_record_pen', pen); } catch (e) {}
     });
   });
@@ -341,16 +351,27 @@
     });
   }
   colorBtns.forEach(function (b) {
-    b.addEventListener('click', function () {
+    onTap(b, function () {
       color = b.getAttribute('data-color');
-      paintColorBtns();
+      paintColorBtns(); paintPreview();
       try { localStorage.setItem('no_record_color', color); } catch (e) {}
     });
   });
   paintColorBtns();
 
+  var penPreview = document.getElementById('penPreview');
+  function paintPreview() {
+    var rgb = pen === 'pencil' ? (isDark() ? '190,190,190' : '85,85,85')
+      : pen === 'highlighter' ? '255,205,0' : colorRGB(color);
+    var w = pen === 'brush' ? 10 : pen === 'highlighter' ? 12 : pen === 'pencil' ? 3 : 2;
+    w = Math.round(w * (0.7 + widthIdx * 0.45));
+    penPreview.style.borderTop = w + 'px ' + (pen === 'pencil' ? 'dashed' : 'solid') +
+      ' rgba(' + rgb + ',' + (pen === 'highlighter' ? 0.55 : 1) + ')';
+  }
+  paintPreview();
+
   var holdBtn = document.getElementById('holdBtn');
-  holdBtn.addEventListener('click', function () {
+  onTap(holdBtn, function () {
     held = !held;
     holdBtn.classList.toggle('on', held);
     holdBtn.textContent = held ? '繼續消失' : '留住';
@@ -362,7 +383,7 @@
     }
   });
 
-  document.getElementById('clearBtn').addEventListener('click', function () {
+  onTap(document.getElementById('clearBtn'), function () {
     strokes = [];
     current = null;
     activePointer = null;
