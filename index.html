@@ -25,12 +25,16 @@
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
   #bar {
     position: fixed; top: 0; left: 0; right: 0; z-index: 10;
-    display: flex; align-items: center; gap: 6px;
-    padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px;
     background: rgba(255,255,255,.82);
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border-bottom: 1px solid rgba(0,0,0,.08);
   }
+  .bar-row { display: flex; align-items: center; gap: 6px; }
+  .bar-row + .bar-row { margin-top: 7px; }
+  .spacer { margin-left: auto; }
+  button.dot { width: 24px; height: 24px; padding: 0; border-radius: 50%; flex: none; }
+  button.dot.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #111; }
   #title { font-size: 15px; font-weight: 600; letter-spacing: .04em; margin-right: auto; white-space: nowrap; }
   button {
     appearance: none; border: 1px solid rgba(0,0,0,.18); background: #fff; color: #555;
@@ -50,10 +54,12 @@
     button { background: #1c1c1c; color: #aaa; border-color: rgba(255,255,255,.22); }
     button.on { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
     #hint { color: #555; }
+    button.dot.on { box-shadow: 0 0 0 2px #111, 0 0 0 4px #f2f2f2; }
   }
   @media (max-width: 430px) {
     #title { display: none; }
-    #bar { justify-content: center; }
+    .bar-row { justify-content: center; }
+    .spacer { margin-left: 0; }
   }
 </style>
 </head>
@@ -61,13 +67,26 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 <div id="hint">在這裡寫，字會自己消失</div>
 <div id="bar">
-  <div id="title">No record</div>
-  <button data-fade="3000">3秒</button>
-  <button data-fade="5000">5秒</button>
-  <button data-fade="10000">10秒</button>
-  <button id="widthBtn">細筆</button>
-  <button id="holdBtn">留住</button>
-  <button id="clearBtn">清除</button>
+  <div class="bar-row">
+    <div id="title">No record</div>
+    <button data-fade="3000">3秒</button>
+    <button data-fade="5000">5秒</button>
+    <button data-fade="10000">10秒</button>
+    <button data-fade="-1">不消失</button>
+    <button id="holdBtn">留住</button>
+    <button id="clearBtn">清除</button>
+  </div>
+  <div class="bar-row">
+    <button data-pen="fine">細筆</button>
+    <button data-pen="brush">毛筆</button>
+    <button data-pen="pencil">鉛筆</button>
+    <button data-pen="highlighter">螢光筆</button>
+    <button id="widthBtn">粗細・細</button>
+    <span class="spacer"></span>
+    <button class="dot" data-color="black" style="background:#111" aria-label="黑色"></button>
+    <button class="dot" data-color="blue" style="background:#2540af" aria-label="藍色"></button>
+    <button class="dot" data-color="red" style="background:#dc2626" aria-label="紅色"></button>
+  </div>
 </div>
 <script>
 (function () {
@@ -80,13 +99,19 @@
 
   var fadeMs = 5000;
   var widths = [2.2, 3.6, 5.6];
-  var widthNames = ['細筆', '中筆', '粗筆'];
+  var widthNames = ['粗細・細', '粗細・中', '粗細・粗'];
+  var pen = 'fine';
+  var color = 'black';
   var widthIdx = 0;
   try {
     var savedFade = parseInt(localStorage.getItem('no_record_fade') || '', 10);
-    if ([3000, 5000, 10000].indexOf(savedFade) >= 0) fadeMs = savedFade;
+    if ([3000, 5000, 10000, -1].indexOf(savedFade) >= 0) fadeMs = savedFade;
     var savedWidth = parseInt(localStorage.getItem('no_record_width') || '', 10);
     if (savedWidth >= 0 && savedWidth < widths.length) widthIdx = savedWidth;
+    var savedPen = localStorage.getItem('no_record_pen');
+    if (['fine', 'brush', 'pencil', 'highlighter'].indexOf(savedPen) >= 0) pen = savedPen;
+    var savedColor = localStorage.getItem('no_record_color');
+    if (['black', 'blue', 'red'].indexOf(savedColor) >= 0) color = savedColor;
   } catch (e) {}
 
   var strokes = [];      // {points:[{x,y,w}], doneAt:ms|null}
@@ -100,6 +125,11 @@
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
   function inkRGB() { return isDark() ? '242,242,242' : '17,17,17'; }
+  function colorRGB(name) {
+    if (name === 'blue') return isDark() ? '147,177,255' : '37,64,175';
+    if (name === 'red') return isDark() ? '248,113,113' : '220,38,38';
+    return inkRGB();
+  }
 
   function resize() {
     var oldW = W, oldH = H;
@@ -121,7 +151,7 @@
     ctx.save();
     ctx.strokeStyle = isDark() ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
     ctx.lineWidth = 1;
-    var top = 96;
+    var top = document.getElementById('bar').offsetHeight + 28;
     for (var y = top; y < H - 12; y += 38) {
       ctx.beginPath();
       ctx.moveTo(16, y + 0.5);
@@ -132,7 +162,7 @@
   }
 
   function strokeAlpha(s, now) {
-    if (held || s.doneAt === null) return 1;
+    if (held || fadeMs < 0 || s.doneAt === null) return 1;
     var age = now - s.doneAt;
     if (age <= fadeMs) return 1;
     return Math.max(0, 1 - (age - fadeMs) / FADE_DUR);
@@ -141,24 +171,39 @@
   function drawStroke(s, alpha) {
     var pts = s.points;
     if (!pts.length) return;
+    var rgb, baseAlpha;
+    if (s.pen === 'pencil') { rgb = isDark() ? '190,190,190' : '85,85,85'; baseAlpha = 0.6; }
+    else if (s.pen === 'highlighter') { rgb = '255,205,0'; baseAlpha = 0.34; }
+    else { rgb = colorRGB(s.color); baseAlpha = 0.95; }
+    var passes = s.pen === 'pencil'
+      ? [[0, 0], [0.7, 0.4], [-0.5, 0.7]]
+      : [[0, 0]];
     ctx.save();
-    ctx.lineCap = 'round';
+    ctx.lineCap = s.pen === 'highlighter' ? 'square' : 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(' + inkRGB() + ',' + (alpha * 0.94) + ')';
-    if (pts.length === 1) {
+    for (var pass = 0; pass < passes.length; pass++) {
+      var ox = passes[pass][0], oy = passes[pass][1];
+      var a = alpha * baseAlpha / passes.length * (s.pen === 'pencil' ? 1.7 : 1);
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + Math.min(1, a) + ')';
       ctx.fillStyle = ctx.strokeStyle;
-      ctx.beginPath();
-      ctx.arc(pts[0].x, pts[0].y, pts[0].w / 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      return;
-    }
-    for (var i = 1; i < pts.length; i++) {
-      ctx.lineWidth = (pts[i - 1].w + pts[i].w) / 2;
-      ctx.beginPath();
-      ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
-      ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.stroke();
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0].x + ox, pts[0].y + oy, pts[0].w / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      for (var i = 1; i < pts.length; i++) {
+        var w = (pts[i - 1].w + pts[i].w) / 2;
+        if (s.pen === 'brush') {
+          var taper = Math.min(1, i / 5, (pts.length - i) / 5);
+          w *= 0.3 + 0.7 * Math.max(0, taper);
+        }
+        ctx.lineWidth = Math.max(0.6, w);
+        ctx.beginPath();
+        ctx.moveTo(pts[i - 1].x + ox, pts[i - 1].y + oy);
+        ctx.lineTo(pts[i].x + ox, pts[i].y + oy);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -167,7 +212,7 @@
     var now = performance.now();
     ctx.clearRect(0, 0, W, H);
     drawLines();
-    if (!held) {
+    if (!held && fadeMs >= 0) {
       strokes = strokes.filter(function (s) {
         return s.doneAt === null || now - s.doneAt < fadeMs + FADE_DUR;
       });
@@ -182,11 +227,18 @@
     var r = cv.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
-  function pointWidth(e) {
+  function pointWidth(e, speed) {
     var base = widths[widthIdx];
-    if (e.pointerType === 'pen' && e.pressure > 0) {
-      return Math.max(0.8, base * (0.45 + e.pressure * 1.1));
+    var pressure = (e.pointerType === 'pen' && e.pressure > 0) ? e.pressure : null;
+    if (pen === 'brush') {
+      var factor;
+      if (pressure !== null) factor = 0.35 + pressure * 1.5;
+      else factor = Math.max(0.4, Math.min(1.7, 1.75 - (speed || 0) * 0.0016));
+      return Math.max(1, base * 4.2 * factor);
     }
+    if (pen === 'highlighter') return base * 7;
+    if (pen === 'pencil') return Math.max(1, base * 0.9);
+    if (pressure !== null) return Math.max(0.8, base * (0.45 + pressure * 1.1));
     return base;
   }
 
@@ -196,7 +248,7 @@
     activePointer = e.pointerId;
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
     var p = pos(e);
-    current = { points: [{ x: p.x, y: p.y, w: pointWidth(e) }], doneAt: null };
+    current = { pen: pen, color: color, points: [{ x: p.x, y: p.y, w: pointWidth(e, 0), t: e.timeStamp }], doneAt: null };
     strokes.push(current);
     hint.style.opacity = '0';
   });
@@ -209,8 +261,11 @@
       var ev = events[i];
       var p = pos(ev);
       var last = current.points[current.points.length - 1];
-      if (Math.hypot(p.x - last.x, p.y - last.y) < 1.2) continue;
-      current.points.push({ x: p.x, y: p.y, w: pointWidth(ev) });
+      var dist = Math.hypot(p.x - last.x, p.y - last.y);
+      if (dist < 1.2) continue;
+      var dt = Math.max(1, ev.timeStamp - (last.t || ev.timeStamp));
+      var speed = dist / dt * 1000;
+      current.points.push({ x: p.x, y: p.y, w: pointWidth(ev, speed), t: ev.timeStamp });
     }
   });
 
@@ -248,6 +303,8 @@
   fadeBtns.forEach(function (b) {
     b.addEventListener('click', function () {
       fadeMs = parseInt(b.getAttribute('data-fade'), 10);
+      var now = performance.now();
+      strokes.forEach(function (s) { if (s.doneAt !== null) s.doneAt = now; });
       paintFadeBtns();
       try { localStorage.setItem('no_record_fade', String(fadeMs)); } catch (e) {}
     });
@@ -261,6 +318,36 @@
     widthBtn.textContent = widthNames[widthIdx];
     try { localStorage.setItem('no_record_width', String(widthIdx)); } catch (e) {}
   });
+
+  var penBtns = document.querySelectorAll('[data-pen]');
+  function paintPenBtns() {
+    penBtns.forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-pen') === pen);
+    });
+  }
+  penBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      pen = b.getAttribute('data-pen');
+      paintPenBtns();
+      try { localStorage.setItem('no_record_pen', pen); } catch (e) {}
+    });
+  });
+  paintPenBtns();
+
+  var colorBtns = document.querySelectorAll('[data-color]');
+  function paintColorBtns() {
+    colorBtns.forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-color') === color);
+    });
+  }
+  colorBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      color = b.getAttribute('data-color');
+      paintColorBtns();
+      try { localStorage.setItem('no_record_color', color); } catch (e) {}
+    });
+  });
+  paintColorBtns();
 
   var holdBtn = document.getElementById('holdBtn');
   holdBtn.addEventListener('click', function () {
